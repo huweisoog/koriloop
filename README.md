@@ -10,7 +10,7 @@ Local Web/PWA Korean speaking and listening coaching system built around closed-
   3. **AI Roleplay (L1–L3)**: Adaptive DeepSeek coach with 85%-rule difficulty calibration and 3-column error attribution (`phonetics`, `grammar_particle_honorific`, `naturalness`).
   4. **Same-Day Error Closure**: Re-speak today's open errors cleanly to close the loop before ending the session, plus 14-day Top-2 anti-fossilization drill generation.
 - **Zero `ffmpeg` Dependency**: Browser captures microphone audio via Web Audio API and encodes 16 kHz mono 16-bit PCM WAV directly in JavaScript, with Web Speech API (`ko-KR`) and manual text fallbacks.
-- **32 Built-in Seed Lessons**: Stage 0 (14 phonetic & core-frame lessons), Stage 1 (15 daily conversation scenarios), and Stage 2 (3 TOPIK 3 templates), automatically seeded into SQLite on startup.
+- **45 Built-in Textbook-Aligned Lessons**: Stage 0 (14 phonetic, dual-number, past/progressive & irregular conjugation lessons), Stage 1 (19 strictly L1→L2 daily conversation scenarios), and Stage 2 (12 TOPIK 3 listening/speaking core lessons covering indirect speech, conjecture, passives, and negotiation), aligned with *Seoul National University Korean* and *Standard Korean* and auto-seeded into SQLite on startup.
 
 ## Quick Start
 

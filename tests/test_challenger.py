@@ -331,19 +331,19 @@ class TestPhoneticsCurriculumAndSrsBoundaries:
         assert result.surface == surface
         assert result.pronounced == expected_pronounced
 
-    def test_all_32_seed_lessons_pass_lesson_out_enrichment(self) -> None:
+    def test_all_45_seed_lessons_pass_lesson_out_enrichment(self) -> None:
         lessons = load_seed_lessons()
-        assert len(lessons) == 32
+        assert len(lessons) == 45
         ids = [item["id"] for item in lessons]
-        assert len(set(ids)) == 32
+        assert len(set(ids)) == 45
 
         for raw in lessons:
             enriched_input = dict(raw)
             enriched_input["created_at"] = "2026-01-01T00:00:00+00:00"
             lesson = _enrich_lesson(enriched_input)
             assert isinstance(lesson, LessonOut)
-            assert 4 <= len(lesson.chunks) <= 6
-            assert 4 <= len(lesson.dialogue) <= 6
+            assert len(lesson.chunks) == 5
+            assert len(lesson.dialogue) == 6
             assert lesson.roleplay_prompt.opening_ko.strip() != ""
             assert lesson.roleplay_prompt.ai_role.strip() != ""
             assert lesson.roleplay_prompt.user_role.strip() != ""
@@ -456,7 +456,7 @@ class TestCliAndAppSmoke:
         with TestClient(app) as client:
             health = client.get("/api/health")
             assert health.status_code == 200
-            assert health.json() == {"status": "ok", "lessons_count": 32}
+            assert health.json() == {"status": "ok", "lessons_count": 45}
             assert client.get("/").status_code == 200
             assert client.get("/manifest.json").status_code == 200
             assert client.get("/css/style.css").status_code == 200

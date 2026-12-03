@@ -32,15 +32,16 @@ def utc_now_iso() -> str:
 
 
 def load_seed_lessons(path: Path | None = None) -> list[dict[str, Any]]:
-    """Load and validate the 32 built-in seed lessons (14 Stage 0 + 15 Stage 1 + 3 Stage 2)."""
+    """Load and validate the 45 built-in seed lessons (14 Stage 0 + 19 Stage 1 + 12 Stage 2)."""
     seed_path = Path(path) if path is not None else SEED_LESSONS_PATH
     raw = seed_path.read_text(encoding="utf-8")
     data = json.loads(raw)
 
     assert isinstance(data, list), "seed_lessons.json must contain a JSON array."
-    assert len(data) == 32, f"Expected 32 seed lessons, got {len(data)}."
+    assert len(data) == 45, f"Expected 45 seed lessons, got {len(data)}."
 
     stage_counts = {0: 0, 1: 0, 2: 0}
+    last_level_by_stage = {0: 0, 1: 0, 2: 0}
     seen_ids: set[str] = set()
 
     for idx, item in enumerate(data):
@@ -60,6 +61,10 @@ def load_seed_lessons(path: Path | None = None) -> list[dict[str, Any]]:
 
         level = int(item["level"])
         assert level in (1, 2, 3), f"Invalid level {level} in lesson {lesson_id}."
+        assert level >= last_level_by_stage[stage], (
+            f"Lesson {lesson_id} regresses level ({level} < {last_level_by_stage[stage]}) within Stage {stage}."
+        )
+        last_level_by_stage[stage] = level
 
         chunks = item["chunks"]
         dialogue = item["dialogue"]
@@ -75,29 +80,51 @@ def load_seed_lessons(path: Path | None = None) -> list[dict[str, Any]]:
             assert rp_key in roleplay, f"Lesson {lesson_id} roleplay_prompt missing '{rp_key}'."
 
     assert stage_counts[0] == 14, f"Expected 14 Stage 0 lessons, got {stage_counts[0]}."
-    assert stage_counts[1] == 15, f"Expected 15 Stage 1 lessons, got {stage_counts[1]}."
-    assert stage_counts[2] == 3, f"Expected 3 Stage 2 lessons, got {stage_counts[2]}."
+    assert stage_counts[1] == 19, f"Expected 19 Stage 1 lessons, got {stage_counts[1]}."
+    assert stage_counts[2] == 12, f"Expected 12 Stage 2 lessons, got {stage_counts[2]}."
 
     return data
 
 
 def seed_lessons_into_db(conn: sqlite3.Connection) -> int:
-    """Idempotently seed all 32 built-in lessons into SQLite, returning newly inserted row count."""
+    """Idempotently seed and refresh all 45 built-in lessons into SQLite.
+
+    Existing built-in rows are refreshed in place (so curriculum upgrades apply
+    automatically without breaking foreign keys or touching custom lessons).
+    Returns the number of newly inserted rows.
+    """
     lessons = load_seed_lessons()
+    existing_ids = {
+        str(row[0]) for row in conn.execute("SELECT id FROM lessons").fetchall()
+    }
     inserted = 0
 
     for lesson in lessons:
+        lid = str(lesson["id"])
+        is_new = lid not in existing_ids
         created_at = utc_now_iso()
-        cur = conn.execute(
+        conn.execute(
             """
-            INSERT OR IGNORE INTO lessons (
+            INSERT INTO lessons (
                 id, stage, order_idx, title_zh, title_ko, topic_tag, level,
                 phonetic_focus, chunks_json, dialogue_json, roleplay_prompt_json,
                 is_builtin, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                stage = excluded.stage,
+                order_idx = excluded.order_idx,
+                title_zh = excluded.title_zh,
+                title_ko = excluded.title_ko,
+                topic_tag = excluded.topic_tag,
+                level = excluded.level,
+                phonetic_focus = excluded.phonetic_focus,
+                chunks_json = excluded.chunks_json,
+                dialogue_json = excluded.dialogue_json,
+                roleplay_prompt_json = excluded.roleplay_prompt_json
+            WHERE lessons.is_builtin = 1
             """,
             (
-                lesson["id"],
+                lid,
                 int(lesson["stage"]),
                 int(lesson["order_idx"]),
                 lesson["title_zh"],
@@ -112,8 +139,9 @@ def seed_lessons_into_db(conn: sqlite3.Connection) -> int:
                 created_at,
             ),
         )
-        if cur.rowcount and cur.rowcount > 0:
-            inserted += cur.rowcount
+        if is_new:
+            inserted += 1
+            existing_ids.add(lid)
 
     conn.commit()
     return inserted

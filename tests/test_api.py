@@ -313,7 +313,7 @@ class TestRepoAndSeeding:
         run_py = (root / "run.py").read_text(encoding="utf-8")
         assert "--lan" in run_py
 
-    def test_idempotent_seed_32_lessons(self, isolated_config: AppConfig) -> None:
+    def test_idempotent_seed_45_lessons(self, isolated_config: AppConfig) -> None:
         assert isolated_config.db_path is not None
         init_db(isolated_config.db_path, seed=True, config=isolated_config)
         init_db(isolated_config.db_path, seed=True, config=isolated_config)
@@ -322,9 +322,9 @@ class TestRepoAndSeeding:
         try:
             rows = conn.execute("SELECT stage, COUNT(*) AS cnt FROM lessons GROUP BY stage").fetchall()
             counts = {int(r["stage"]): int(r["cnt"]) for r in rows}
-            assert counts == {0: 14, 1: 15, 2: 3}
+            assert counts == {0: 14, 1: 19, 2: 12}
             total = conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
-            assert total == 32
+            assert total == 45
         finally:
             conn.close()
 
@@ -336,7 +336,7 @@ class TestEndToEndWorkflow:
             # 0. Health + frontend serving
             health = client.get("/api/health")
             assert health.status_code == 200
-            assert health.json() == {"status": "ok", "lessons_count": 32}
+            assert health.json() == {"status": "ok", "lessons_count": 45}
 
             root_html = client.get("/")
             assert root_html.status_code == 200
@@ -478,7 +478,7 @@ class TestEndToEndWorkflow:
             # 9. Lessons listing, selection, generation, and populated drill
             lessons_resp = client.get("/api/lessons")
             assert lessons_resp.status_code == 200
-            assert len(lessons_resp.json()["lessons"]) == 32
+            assert len(lessons_resp.json()["lessons"]) == 45
 
             select_resp = client.post(
                 "/api/lessons/select",

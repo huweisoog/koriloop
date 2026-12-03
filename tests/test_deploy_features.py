@@ -130,3 +130,53 @@ class TestDockerDeploymentAssets:
         assert "data/" in dockerignore
 
         assert (PROJECT_ROOT / "DEPLOY.md").is_file()
+
+
+class TestCurriculumUpgradeSafety:
+    def test_reseed_updates_builtin_without_touching_user_progress(self, tmp_path: Path) -> None:
+        from backend import db
+        from backend.curriculum.loader import seed_lessons_into_db
+
+        cfg = _make_config(tmp_path)
+        db.init_db(cfg.db_path, seed=True, config=cfg)  # type: ignore[arg-type]
+        conn = db.get_connection(cfg.db_path)  # type: ignore[arg-type]
+        try:
+            # Simulate an older built-in title + existing user session/error + custom lesson
+            conn.execute("UPDATE lessons SET title_zh = '旧版标题' WHERE id = 's0_01'")
+            sess = db.get_or_create_daily_session(conn, "2026-12-03", "s0_01", level=1)
+            db.create_error_item(
+                conn,
+                lesson_id="s0_01",
+                session_id=sess["id"],
+                category="particle",
+                grammar_tag="-은/는",
+                user_said="저 학생이에요",
+                root_cause="漏助词",
+                minimal_fix_ko="저는 학생이에요.",
+                natural_ko="저는 학생이에요.",
+                retest_prompt_zh="我是学生",
+            )
+            conn.execute(
+                """
+                INSERT INTO lessons (
+                    id, stage, order_idx, title_zh, title_ko, topic_tag, level,
+                    phonetic_focus, chunks_json, dialogue_json, roleplay_prompt_json,
+                    is_builtin, created_at
+                ) VALUES (
+                    'custom_user_1', 1, 99, '我的自定义课', '내 수업', 'custom', 2,
+                    '', '[]', '[]', '{}', 0, '2026-12-03T00:00:00+00:00'
+                )
+                """
+            )
+            conn.commit()
+
+            inserted = seed_lessons_into_db(conn)
+            assert inserted == 0
+
+            refreshed = db.get_lesson(conn, "s0_01")
+            assert refreshed is not None
+            assert refreshed["title_zh"] == "连音化与自我介绍"
+            assert db.get_lesson(conn, "custom_user_1") is not None
+            assert len(db.list_error_items(conn)) == 1
+        finally:
+            conn.close()
