@@ -61,6 +61,13 @@ python -X utf8 run.py --lan
 - Toggle **使用 hf-mirror.com 镜像** on the **设置 (Settings)** page (sets `HF_ENDPOINT=https://hf-mirror.com` at runtime), or
 - Set `HF_ENDPOINT=https://hf-mirror.com` in your local `.env`.
 
+## Cloud HTTPS Deployment (Phone Access Anywhere)
+
+To use KoriLoop on your phone outside your home LAN with native HTTPS microphone support (e.g., on **Hugging Face Spaces** free 2 vCPU / 16 GB Docker tier, Render, Zeabur, or any VPS):
+- Set `DEEPSEEK_API_KEY` and `KORILOOP_ACCESS_TOKEN` (personal unlock password) as deployment Secrets.
+- Use **设置 → 学习进度备份与云端同步** to export/import your progress JSON (API key excluded) between desktop and cloud.
+- See [DEPLOY.md](DEPLOY.md) for step-by-step instructions.
+
 ## Running Tests
 
 ```powershell

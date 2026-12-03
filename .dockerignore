@@ -1,0 +1,16 @@
+.git/
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+create_desktop_shortcut.ps1
+start.bat

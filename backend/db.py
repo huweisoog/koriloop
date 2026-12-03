@@ -683,3 +683,242 @@ def update_settings_dict(
         )
         conn.commit()
     return get_settings_dict(conn, config)
+
+
+_SAFE_BACKUP_SETTING_KEYS = (
+    "tts_voice",
+    "tts_rate",
+    "asr_engine",
+    "whisper_model",
+    "daily_goal_minutes",
+    "current_stage",
+    "current_lesson_id",
+    "current_level",
+)
+
+
+def export_backup(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Export non-secret user progress (custom lessons, sessions, turns, errors, preferences)."""
+    custom_lessons = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM lessons WHERE is_builtin = 0 ORDER BY stage ASC, order_idx ASC"
+        ).fetchall()
+    ]
+    sessions = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM daily_sessions ORDER BY date ASC, id ASC"
+        ).fetchall()
+    ]
+    turns = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM roleplay_turns ORDER BY session_id ASC, turn_index ASC, id ASC"
+        ).fetchall()
+    ]
+    errors = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM error_items ORDER BY id ASC"
+        ).fetchall()
+    ]
+    settings_rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    safe_settings = {
+        str(r["key"]): str(r["value"])
+        for r in settings_rows
+        if str(r["key"]) in _SAFE_BACKUP_SETTING_KEYS
+    }
+    return {
+        "version": 1,
+        "exported_at": utc_now_iso(),
+        "custom_lessons": custom_lessons,
+        "daily_sessions": sessions,
+        "roleplay_turns": turns,
+        "error_items": errors,
+        "settings": safe_settings,
+    }
+
+
+def import_backup(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, int]:
+    """Restore exported learning progress transactionally without touching API secrets."""
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        raise ValueError("Unsupported backup format (expected version=1).")
+
+    custom_lessons = payload.get("custom_lessons") or []
+    sessions = payload.get("daily_sessions") or []
+    turns = payload.get("roleplay_turns") or []
+    errors = payload.get("error_items") or []
+    safe_settings = payload.get("settings") or {}
+
+    if not all(isinstance(x, list) for x in (custom_lessons, sessions, turns, errors)):
+        raise ValueError("Invalid backup payload collections.")
+    if not isinstance(safe_settings, dict):
+        raise ValueError("Invalid backup settings object.")
+
+    now_iso = utc_now_iso()
+    session_id_map: dict[int, int] = {}
+
+    with conn:
+        for les in custom_lessons:
+            conn.execute(
+                """
+                INSERT INTO lessons (
+                    id, stage, order_idx, title_zh, title_ko, topic_tag, level,
+                    phonetic_focus, chunks_json, dialogue_json, roleplay_prompt_json,
+                    is_builtin, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    stage = excluded.stage,
+                    order_idx = excluded.order_idx,
+                    title_zh = excluded.title_zh,
+                    title_ko = excluded.title_ko,
+                    topic_tag = excluded.topic_tag,
+                    level = excluded.level,
+                    phonetic_focus = excluded.phonetic_focus,
+                    chunks_json = excluded.chunks_json,
+                    dialogue_json = excluded.dialogue_json,
+                    roleplay_prompt_json = excluded.roleplay_prompt_json
+                """,
+                (
+                    str(les["id"]),
+                    int(les["stage"]),
+                    int(les["order_idx"]),
+                    str(les["title_zh"]),
+                    str(les["title_ko"]),
+                    str(les["topic_tag"]),
+                    int(les.get("level", 1)),
+                    str(les.get("phonetic_focus", "")),
+                    str(les["chunks_json"]),
+                    str(les["dialogue_json"]),
+                    str(les["roleplay_prompt_json"]),
+                    str(les.get("created_at") or now_iso),
+                ),
+            )
+
+        conn.execute("DELETE FROM error_items")
+        conn.execute("DELETE FROM roleplay_turns")
+        conn.execute("DELETE FROM daily_sessions")
+
+        for sess in sessions:
+            old_id = int(sess["id"])
+            cur = conn.execute(
+                """
+                INSERT INTO daily_sessions (
+                    date, lesson_id, level, step_retest_done, step_shadow_done,
+                    step_roleplay_done, step_closure_done, closed_errors_count,
+                    avg_success_score, duration_sec, mode, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(sess["date"]),
+                    str(sess["lesson_id"]),
+                    int(sess.get("level", 1)),
+                    int(bool(sess.get("step_retest_done", 0))),
+                    int(bool(sess.get("step_shadow_done", 0))),
+                    int(bool(sess.get("step_roleplay_done", 0))),
+                    int(bool(sess.get("step_closure_done", 0))),
+                    int(sess.get("closed_errors_count", 0)),
+                    sess.get("avg_success_score"),
+                    int(sess.get("duration_sec", 0)),
+                    str(sess.get("mode", "normal")),
+                    str(sess.get("created_at") or now_iso),
+                    str(sess.get("updated_at") or now_iso),
+                ),
+            )
+            assert cur.lastrowid is not None
+            session_id_map[old_id] = int(cur.lastrowid)
+
+        imported_turns = 0
+        for turn in turns:
+            mapped_sid = session_id_map.get(int(turn["session_id"]))
+            if mapped_sid is None:
+                continue
+            conn.execute(
+                """
+                INSERT INTO roleplay_turns (
+                    session_id, turn_index, role, text_ko, pronunciation_ko,
+                    text_zh, audio_path, feedback_json, success_score, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    mapped_sid,
+                    int(turn.get("turn_index", 0)),
+                    str(turn["role"]),
+                    str(turn["text_ko"]),
+                    str(turn.get("pronunciation_ko", "")),
+                    str(turn.get("text_zh", "")),
+                    turn.get("audio_path"),
+                    turn.get("feedback_json"),
+                    turn.get("success_score"),
+                    str(turn.get("created_at") or now_iso),
+                ),
+            )
+            imported_turns += 1
+
+        imported_errors = 0
+        for err in errors:
+            old_sid = err.get("session_id")
+            mapped_sid = session_id_map.get(int(old_sid)) if old_sid is not None else None
+            conn.execute(
+                """
+                INSERT INTO error_items (
+                    lesson_id, session_id, category, grammar_tag, user_said,
+                    root_cause, minimal_fix_ko, natural_ko, retest_prompt_zh,
+                    user_audio_path, status, ease_factor, interval_days,
+                    repetitions, consecutive_passes, last_rating, next_review_at,
+                    created_at, last_reviewed_at, closed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(err["lesson_id"]),
+                    mapped_sid,
+                    str(err["category"]),
+                    str(err["grammar_tag"]),
+                    str(err["user_said"]),
+                    str(err["root_cause"]),
+                    str(err["minimal_fix_ko"]),
+                    str(err.get("natural_ko", "")),
+                    str(err["retest_prompt_zh"]),
+                    err.get("user_audio_path"),
+                    str(err.get("status", "open")),
+                    float(err.get("ease_factor", 2.5)),
+                    int(err.get("interval_days", 0)),
+                    int(err.get("repetitions", 0)),
+                    int(err.get("consecutive_passes", 0)),
+                    err.get("last_rating"),
+                    err.get("next_review_at"),
+                    str(err.get("created_at") or now_iso),
+                    err.get("last_reviewed_at"),
+                    err.get("closed_at"),
+                ),
+            )
+            imported_errors += 1
+
+        setting_entries = [
+            (str(k), str(v), now_iso)
+            for k, v in safe_settings.items()
+            if str(k) in _SAFE_BACKUP_SETTING_KEYS and v is not None
+        ]
+        if setting_entries:
+            conn.executemany(
+                """
+                INSERT INTO settings (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = excluded.updated_at
+                """,
+                setting_entries,
+            )
+
+    return {
+        "custom_lessons": len(custom_lessons),
+        "daily_sessions": len(session_id_map),
+        "roleplay_turns": imported_turns,
+        "error_items": imported_errors,
+    }

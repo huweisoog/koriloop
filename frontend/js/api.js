@@ -214,6 +214,26 @@ export const api = {
   warmupAsr() {
     return jsonRequest("/api/settings/warmup-asr", "POST");
   },
+
+  getAuthStatus() {
+    return requestJson("/api/auth/status");
+  },
+
+  login(token) {
+    return jsonRequest("/api/auth/login", "POST", { token });
+  },
+
+  logout() {
+    return jsonRequest("/api/auth/logout", "POST");
+  },
+
+  exportBackup() {
+    return requestJson("/api/backup/export");
+  },
+
+  importBackup(payload) {
+    return jsonRequest("/api/backup/import", "POST", payload);
+  },
 };
 
 export { ApiError };

@@ -5,16 +5,23 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Generator
 from datetime import date, datetime, timezone
+import hmac
 import json
 from pathlib import Path
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend import db, srs
+from backend.auth import (
+    SESSION_COOKIE_NAME,
+    is_https_request,
+    is_request_authenticated,
+    make_session_cookie_value,
+)
 from backend.config import AppConfig
 from backend.korean_phonetics import analyze_phonetics
 from backend.schemas import (
@@ -1009,3 +1016,69 @@ async def warmup_asr(
     asr_service: Any = Depends(get_asr_service),
 ) -> dict[str, Any]:
     return await asyncio.to_thread(asr_service.warmup)
+
+
+class AuthLoginRequest(BaseModel):
+    token: str
+
+
+@router.get("/auth/status")
+def auth_status(
+    request: Request,
+    cfg: AppConfig = Depends(get_config_dep),
+) -> dict[str, bool]:
+    required = bool(cfg.access_token)
+    authenticated = is_request_authenticated(request, cfg.access_token)
+    return {"auth_required": required, "authenticated": authenticated}
+
+
+@router.post("/auth/login")
+def auth_login(
+    req: AuthLoginRequest,
+    request: Request,
+    response: Response,
+    cfg: AppConfig = Depends(get_config_dep),
+) -> dict[str, bool]:
+    if not cfg.access_token:
+        return {"auth_required": False, "authenticated": True}
+    provided = (req.token or "").strip()
+    if not provided or not hmac.compare_digest(provided, cfg.access_token):
+        raise HTTPException(status_code=401, detail="访问口令不正确")
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=make_session_cookie_value(cfg.access_token),
+        max_age=30 * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=is_https_request(request),
+        path="/",
+    )
+    return {"auth_required": True, "authenticated": True}
+
+
+@router.post("/auth/logout")
+def auth_logout(
+    response: Response,
+    cfg: AppConfig = Depends(get_config_dep),
+) -> dict[str, bool]:
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"auth_required": bool(cfg.access_token), "authenticated": not bool(cfg.access_token)}
+
+
+@router.get("/backup/export")
+def export_backup_route(
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, Any]:
+    return db.export_backup(conn)
+
+
+@router.post("/backup/import")
+def import_backup_route(
+    payload: dict[str, Any],
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        counts = db.import_backup(conn, payload)
+    except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=400, detail=f"导入备份失败：{exc}") from exc
+    return {"ok": True, "imported": counts}

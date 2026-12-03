@@ -145,6 +145,21 @@ export function renderSettingsView(container) {
         </div>
       </form>
     </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">学习进度备份与云端同步</h2>
+          <p class="card-subtitle">导出/导入 JSON（含错题本、复习调度、自定义课程与对话记录，不含 API Key），方便电脑与手机云端同步或防容器重启丢失。</p>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="btn-export-backup">导出学习进度 (.json)</button>
+        <label class="btn" for="input-import-backup" style="cursor:pointer;">导入学习进度 (.json)</label>
+        <input id="input-import-backup" type="file" accept="application/json,.json" hidden />
+        <button type="button" class="btn btn-danger" id="btn-logout-auth" hidden>锁定 / 退出登录</button>
+      </div>
+    </div>
   `;
 
   container.querySelector("#settings-form")?.addEventListener("submit", async (e) => {
@@ -199,4 +214,65 @@ export function renderSettingsView(container) {
       renderSettingsView(container);
     }
   });
+
+  container.querySelector("#btn-export-backup")?.addEventListener("click", async () => {
+    try {
+      const snapshot = await api.exportBackup();
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `koriloop-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("学习进度备份已导出（不含 API Key）", "success");
+    } catch (err) {
+      showToast(`导出失败：${err.message}`, "error", 5000);
+    }
+  });
+
+  container.querySelector("#input-import-backup")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await api.importBackup(parsed);
+      await Promise.all([refreshSettings(), refreshToday()]);
+      const c = res.imported || {};
+      showToast(
+        `导入成功：${c.daily_sessions ?? 0} 天记录、${c.error_items ?? 0} 条错题`,
+        "success",
+        5000
+      );
+      renderSettingsView(container);
+    } catch (err) {
+      showToast(`导入失败：${err.message}`, "error", 5000);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  const logoutBtn = container.querySelector("#btn-logout-auth");
+  if (logoutBtn) {
+    api
+      .getAuthStatus()
+      .then((st) => {
+        if (st?.auth_required) {
+          logoutBtn.hidden = false;
+        }
+      })
+      .catch(() => {});
+
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await api.logout();
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message, "error", 4000);
+      }
+    });
+  }
 }

@@ -35,6 +35,7 @@ class AppConfig:
     tts_rate: str = "1.0x"
     host: str = "127.0.0.1"
     port: int = 8765
+    access_token: str = ""
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -118,4 +119,5 @@ def get_config() -> AppConfig:
         tts_rate=os.getenv("TTS_RATE", "1.0x").strip() or "1.0x",
         host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=port,
+        access_token=os.getenv("KORILOOP_ACCESS_TOKEN", "").strip(),
     )

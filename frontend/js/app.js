@@ -1,6 +1,7 @@
 /**
  * KoriLoop ES6 Application Entry & Router
  */
+import { api } from "/js/api.js";
 import {
   subscribe,
   setTab,
@@ -123,15 +124,80 @@ function bindNavigation() {
   syncFromHash();
 }
 
-async function bootstrap() {
-  bindNavigation();
+let navBound = false;
+let subscribed = false;
 
-  subscribe((state) => {
-    updateTopbarAndNav(state);
-    renderActiveView(state);
+function renderUnlockGate(mount) {
+  mount.innerHTML = `
+    <div class="card" style="max-width:460px; margin:24px auto;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">解锁 KoriLoop</h2>
+          <p class="card-subtitle">当前服务已开启访问口令保护，请输入你在部署环境变量中设置的 <code>KORILOOP_ACCESS_TOKEN</code>。</p>
+        </div>
+      </div>
+      <form id="auth-unlock-form">
+        <div class="field" style="margin-bottom:14px;">
+          <label for="auth-token-input">访问口令</label>
+          <input id="auth-token-input" class="input" type="password" autocomplete="current-password" placeholder="输入访问口令" required />
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary" id="btn-auth-unlock">解锁进入</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  const input = mount.querySelector("#auth-token-input");
+  input?.focus();
+
+  mount.querySelector("#auth-unlock-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = mount.querySelector("#btn-auth-unlock");
+    const token = (input?.value || "").trim();
+    if (!token) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "验证中...";
+    }
+    try {
+      await api.login(token);
+      showToast("验证通过，正在加载学习数据...", "success");
+      await bootstrap();
+    } catch (err) {
+      showToast(err.message || "访问口令不正确", "error", 5000);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "解锁进入";
+      }
+      input?.select();
+    }
   });
+}
+
+async function bootstrap() {
+  if (!navBound) {
+    bindNavigation();
+    navBound = true;
+  }
+
+  if (!subscribed) {
+    subscribe((state) => {
+      updateTopbarAndNav(state);
+      renderActiveView(state);
+    });
+    subscribed = true;
+  }
 
   try {
+    const auth = await api.getAuthStatus();
+    if (auth?.auth_required && !auth?.authenticated) {
+      const mount = document.getElementById("app-view");
+      if (mount) {
+        renderUnlockGate(mount);
+      }
+      return;
+    }
     await Promise.all([refreshSettings(), refreshToday()]);
   } catch (err) {
     showToast(`初始化数据失败：${err.message}`, "error", 6000);

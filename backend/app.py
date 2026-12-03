@@ -7,12 +7,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import db
 from backend.api.routes import router as api_router
+from backend.auth import PUBLIC_API_PATHS, is_request_authenticated
 from backend.config import AppConfig, ensure_data_dirs, get_config
 from backend.services.asr_service import AsrService
 from backend.services.deepseek_coach import DeepSeekCoach
@@ -96,6 +97,21 @@ def create_app(
     app_instance.state.coach = coach_svc
     app_instance.state.tts_service = tts_svc
     app_instance.state.asr_service = asr_svc
+
+    @app_instance.middleware("http")
+    async def access_gate_middleware(request: Request, call_next: Any) -> Any:
+        path = request.url.path
+        if (
+            cfg.access_token
+            and path.startswith("/api/")
+            and path not in PUBLIC_API_PATHS
+            and not is_request_authenticated(request, cfg.access_token)
+        ):
+            return JSONResponse(
+                {"detail": "Access token required", "auth_required": True},
+                status_code=401,
+            )
+        return await call_next(request)
 
     app_instance.include_router(api_router, prefix="/api")
 
