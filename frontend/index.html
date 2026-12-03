@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e3a5f" />
+  <title>KoriLoop · 韩语口语听力闭环教练</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Persistent Top Dashboard Bar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">한</span>
+        <div class="brand-text">
+          <strong>KoriLoop</strong>
+          <small id="topbar-date-label">今日训练</small>
+        </div>
+      </div>
+
+      <div class="topbar-steps" id="topbar-steps" aria-label="今日4步流程进度">
+        <button type="button" class="step-pill" data-nav="retest" id="pill-retest">
+          <span class="pill-dot">1</span><span>复测</span>
+        </button>
+        <button type="button" class="step-pill" data-nav="shadow" id="pill-shadow">
+          <span class="pill-dot">2</span><span>跟读</span>
+        </button>
+        <button type="button" class="step-pill" data-nav="roleplay" id="pill-roleplay">
+          <span class="pill-dot">3</span><span>实战</span>
+        </button>
+        <button type="button" class="step-pill" data-nav="closure" id="pill-closure">
+          <span class="pill-dot">4</span><span>闭环</span>
+        </button>
+      </div>
+
+      <div class="topbar-metrics">
+        <div class="metric-chip metric-closed" title="今日完成闭环纠错的错题数量">
+          <span class="metric-label">今日闭环</span>
+          <strong id="metric-closed-today">0</strong>
+        </div>
+        <div class="metric-chip metric-streak" title="连续训练天数">
+          <span class="metric-label">连续</span>
+          <strong id="metric-streak-days">0天</strong>
+        </div>
+        <div class="calibration-badge" id="metric-calibration" title="85% 最佳挑战区自动难度校准">
+          热身中
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace-layout">
+      <!-- Primary Navigation (Side on desktop, scrollable top/bottom bar on mobile) -->
+      <nav class="main-nav" id="main-nav" aria-label="主导航">
+        <button type="button" class="nav-item active" data-tab="today">
+          <span class="nav-icon">◎</span><span>今日训练</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="retest">
+          <span class="nav-icon">1</span><span>间隔复测</span>
+          <span class="nav-badge" id="nav-badge-retest" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="shadow">
+          <span class="nav-icon">2</span><span>微素材跟读</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="roleplay">
+          <span class="nav-icon">3</span><span>角色实战</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="closure">
+          <span class="nav-icon">4</span><span>闭环重说</span>
+          <span class="nav-badge nav-badge-warn" id="nav-badge-closure" hidden>0</span>
+        </button>
+        <div class="nav-divider"></div>
+        <button type="button" class="nav-item" data-tab="errors">
+          <span class="nav-icon">▤</span><span>错题本</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="roadmap">
+          <span class="nav-icon">⚑</span><span>路线图</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙</span><span>设置</span>
+        </button>
+      </nav>
+
+      <!-- Active View Container -->
+      <main class="main-content">
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+        <section id="app-view" class="view-container">
+          <div class="loading-card">正在加载 KoriLoop 今日训练数据...</div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
